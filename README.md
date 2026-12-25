@@ -318,7 +318,7 @@ API key appears in none of them.
 
 State lives in `DATA_DIR`:
 
-- `fleetdeck.json` — admin password hash, sessions, server records, saved
+- `fleetdeck.json` — admin password hash, two-factor settings, sessions, server records, saved
   database connections, app definitions with encrypted env values and
   deploy history, alert settings, AI provider settings and copilot chat
   history, audit log
@@ -326,7 +326,8 @@ State lives in `DATA_DIR`:
 - `metrics/` — one monitoring history file per server
 
 SSH passwords, private keys, database passwords and connection strings,
-app environment values, the Telegram bot token, and the AI provider API key
+app environment values, the Telegram bot token, the two-factor secret, and
+the AI provider API key
 are encrypted with AES-256-GCM before they reach the
 JSON file. The admin password is hashed with scrypt and a random
 salt. Session cookies are `httpOnly` with `SameSite=Lax`, and login attempts
@@ -347,6 +348,24 @@ TLS in front of it before reaching it from another machine, and set
 `COOKIE_SECURE=1` in that setup. Whoever can log in to Servup can open a
 terminal on every managed server, so treat the admin password accordingly.
 
+### Two-factor sign-in
+
+Settings, Two-factor sign-in adds a second step after the password: a 6-digit
+code from any TOTP authenticator app. Turning it on signs out every other
+browser and shows ten one-time recovery codes, stored only as hashes. A code
+works once, and wrong codes are limited to 20 per 15 minutes across all
+addresses.
+
+If the phone and the recovery codes are both lost, turn it off from the
+machine that runs Servup. Stop the service first, because it keeps its state
+in memory:
+
+```sh
+systemctl stop fleetdeck
+DATA_DIR=/root/fleetdeck/data node /root/fleetdeck/server/dist/resetTwoFactor.js
+systemctl start fleetdeck
+```
+
 ## Tests
 
 ```sh
@@ -354,7 +373,11 @@ npm run build
 npm test
 ```
 
-The integration test starts a dummy SSH server with canned command output,
+`npm run test:auth` covers sign-in, rate limits, two-factor sign-in, and the
+WebSocket origin check against a temporary data directory.
+
+The integration test (`tests/integration.mjs`, currently missing from this
+copy) starts a dummy SSH server with canned command output,
 an in-memory SFTP filesystem, and an emulated `sqlite3` CLI, a mock Telegram
 Bot API, and a mock OpenAI-compatible provider with streaming chat
 completions, boots Servup against a temporary data directory, and exercises

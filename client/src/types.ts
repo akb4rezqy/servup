@@ -103,6 +103,17 @@ export interface PortInfo {
   process: string;
 }
 
+export interface TwoFactorStatus {
+  enabled: boolean;
+  enabledAt: string | null;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  uri: string;
+}
+
 export interface AuditEntry {
   id: string;
   at: string;

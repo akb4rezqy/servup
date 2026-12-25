@@ -1525,6 +1525,63 @@ input[type='checkbox']:disabled {
   font-size: 13px;
 }
 
+.auth-box .btn-ghost {
+  margin-top: 8px;
+}
+
+.twofa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.twofa-lead {
+  margin-bottom: 14px;
+}
+
+.twofa-scan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.twofa-scan > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.twofa-scan .settings-hint {
+  margin-top: 12px;
+}
+
+.twofa-qr {
+  width: 190px;
+  height: 190px;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+}
+
+.twofa-secret {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.twofa-codes ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px 16px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  list-style: none;
+  font-family: var(--font-mono);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border);

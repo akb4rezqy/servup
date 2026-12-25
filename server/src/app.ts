@@ -63,6 +63,13 @@ import {
 } from "./security";
 import { connectOnce, SshPool } from "./ssh";
 import {
+  hashRecoveryCode,
+  newRecoveryCodes,
+  newTotpSecret,
+  totpUri,
+  verifyTotp,
+} from "./totp";
+import {
   APPROVAL_MODES,
   Store,
   type AiSettings,
@@ -82,6 +89,11 @@ const SESSION_COOKIE = "fleetdeck_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+// Wrong codes after a correct password, counted across all addresses, so a
+// leaked password cannot be paired with guessing from many IPs.
+const TWO_FACTOR_MAX_FAILURES = 20;
+const TWO_FACTOR_BUCKET = "two-factor";
+const TWO_FACTOR_SETUP_TTL_MS = 10 * 60 * 1000;
 const FLEET_CACHE_MS = 10 * 1000;
 const FLEET_ERROR_CACHE_MS = 5 * 1000;
 
@@ -282,6 +294,8 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
   app.use(express.json({ limit: "1mb" }));
 
   const loginFailures = new Map<string, { count: number; windowStart: number }>();
+  // Secrets shown in Settings but not confirmed with a code yet, per session.
+  const pendingTwoFactor = new Map<string, { secret: string; expiresAt: number }>();
   const fleetCache = new Map<string, { at: number; overview: Overview }>();
 
   function isAuthenticated(req: http.IncomingMessage): boolean {
@@ -404,12 +418,16 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
 
   // Login and change-password share one failure bucket per IP, so guessing
   // the current password cannot dodge the limit by alternating endpoints.
-  function assertNotRateLimited(ip: string, message: string): void {
-    const failures = loginFailures.get(ip);
+  function assertNotRateLimited(
+    key: string,
+    message: string,
+    maxFailures = LOGIN_MAX_FAILURES,
+  ): void {
+    const failures = loginFailures.get(key);
     if (
       failures &&
       Date.now() - failures.windowStart < LOGIN_WINDOW_MS &&
-      failures.count >= LOGIN_MAX_FAILURES
+      failures.count >= maxFailures
     ) {
       throw new HttpError(429, message);
     }
@@ -425,6 +443,61 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
     }
   }
 
+  function clientIp(req: Request): string {
+    return req.ip ?? req.socket.remoteAddress ?? "unknown";
+  }
+
+  // Checks an authenticator or recovery code and uses it up. Call only after
+  // the password was verified.
+  function consumeTwoFactorCode(ip: string, input: string): void {
+    const current = store.twoFactor;
+    if (!current) throw new HttpError(409, "Two-factor sign-in is not on");
+    assertNotRateLimited(
+      TWO_FACTOR_BUCKET,
+      "Too many wrong codes. Try again in 15 minutes.",
+      TWO_FACTOR_MAX_FAILURES,
+    );
+    const code = input.replace(/\s/g, "");
+    const secret = decryptCredential(current.secretEncrypted, store.masterKey);
+    const counter = verifyTotp(secret, code, current.lastCounter);
+    if (counter !== null) {
+      store.setTwoFactor({ ...current, lastCounter: counter });
+      return;
+    }
+    const hash = hashRecoveryCode(code);
+    if (current.recoveryHashes.includes(hash)) {
+      const recoveryHashes = current.recoveryHashes.filter((entry) => entry !== hash);
+      store.setTwoFactor({ ...current, recoveryHashes });
+      store.addAudit(
+        "auth.2fa_recovery_used",
+        `Recovery code used from ${ip}; ${recoveryHashes.length} left`,
+      );
+      return;
+    }
+    recordAuthFailure(ip);
+    recordAuthFailure(TWO_FACTOR_BUCKET);
+    store.addAudit("auth.2fa_failed", `Correct password but wrong two-factor code from ${ip}`);
+    throw new HttpError(401, "That code is wrong or was already used");
+  }
+
+  // Settings changes ask for the password again, so an unattended browser is
+  // not enough to change how sign-in works.
+  function assertCurrentPassword(req: Request): string {
+    if (!store.admin) throw new HttpError(409, "Admin password is not set up yet");
+    const ip = clientIp(req);
+    assertNotRateLimited(ip, "Too many failed attempts. Try again in 15 minutes.");
+    if (!verifyPassword(readString(req.body ?? {}, "password"), store.admin.passwordHash)) {
+      recordAuthFailure(ip);
+      store.addAudit("auth.2fa_change_failed", `Wrong password for two-factor settings from ${ip}`);
+      throw new HttpError(401, "Current password is incorrect");
+    }
+    return ip;
+  }
+
+  function sessionKey(req: Request): string {
+    return hashSessionToken(parseCookies(req).get(SESSION_COOKIE) ?? "");
+  }
+
   app.post(
     "/api/auth/login",
     handle(async (req, res) => {
@@ -436,6 +509,15 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
         recordAuthFailure(ip);
         store.addAudit("auth.login_failed", `Failed login from ${ip}`);
         throw new HttpError(401, "Incorrect password");
+      }
+      if (store.twoFactor) {
+        const code = readString(req.body ?? {}, "code").trim();
+        if (!code) {
+          // Not signed in yet, and the failure count stays as it is.
+          res.json({ ok: false, twoFactorRequired: true });
+          return;
+        }
+        consumeTwoFactorCode(ip, code);
       }
       loginFailures.delete(ip);
       store.addAudit("auth.login", `Login from ${ip}`);
@@ -471,6 +553,99 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
         "auth.password_change",
         `Admin password changed from ${ip}; ${signedOut} other session(s) signed out`,
       );
+      res.json({ ok: true });
+    }),
+  );
+
+  app.get("/api/auth/2fa", requireAuth, (_req, res) => {
+    res.json({
+      enabled: store.twoFactor !== null,
+      enabledAt: store.twoFactor?.enabledAt ?? null,
+      recoveryCodesLeft: store.twoFactor?.recoveryHashes.length ?? 0,
+    });
+  });
+
+  app.post(
+    "/api/auth/2fa/setup",
+    requireAuth,
+    handle(async (req, res) => {
+      if (store.twoFactor) throw new HttpError(409, "Two-factor sign-in is already on");
+      assertCurrentPassword(req);
+      const now = Date.now();
+      for (const [key, entry] of pendingTwoFactor) {
+        if (entry.expiresAt <= now) pendingTwoFactor.delete(key);
+      }
+      const secret = newTotpSecret();
+      pendingTwoFactor.set(sessionKey(req), {
+        secret,
+        expiresAt: now + TWO_FACTOR_SETUP_TTL_MS,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ secret, uri: totpUri(secret, "admin") });
+    }),
+  );
+
+  app.post(
+    "/api/auth/2fa/enable",
+    requireAuth,
+    handle(async (req, res) => {
+      if (store.twoFactor) throw new HttpError(409, "Two-factor sign-in is already on");
+      const key = sessionKey(req);
+      const pending = pendingTwoFactor.get(key);
+      if (!pending || pending.expiresAt <= Date.now()) {
+        pendingTwoFactor.delete(key);
+        throw new HttpError(409, "This setup expired. Cancel and start again.");
+      }
+      const code = readString(req.body ?? {}, "code").replace(/\s/g, "");
+      const counter = verifyTotp(pending.secret, code, 0);
+      if (counter === null) {
+        throw new HttpError(
+          401,
+          "That code does not match. Check that the time on your phone is set automatically.",
+        );
+      }
+      const recoveryCodes = newRecoveryCodes();
+      store.setTwoFactor({
+        secretEncrypted: encryptCredential(pending.secret, store.masterKey),
+        enabledAt: new Date().toISOString(),
+        lastCounter: counter,
+        recoveryHashes: recoveryCodes.map(hashRecoveryCode),
+      });
+      pendingTwoFactor.clear();
+      const signedOut = store.removeOtherSessions(key);
+      store.addAudit(
+        "auth.2fa_enabled",
+        `Two-factor sign-in turned on from ${clientIp(req)}; ${signedOut} other session(s) signed out`,
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ recoveryCodes });
+    }),
+  );
+
+  app.post(
+    "/api/auth/2fa/recovery-codes",
+    requireAuth,
+    handle(async (req, res) => {
+      const ip = assertCurrentPassword(req);
+      consumeTwoFactorCode(ip, readString(req.body ?? {}, "code"));
+      const current = store.twoFactor;
+      if (!current) throw new HttpError(409, "Two-factor sign-in is not on");
+      const recoveryCodes = newRecoveryCodes();
+      store.setTwoFactor({ ...current, recoveryHashes: recoveryCodes.map(hashRecoveryCode) });
+      store.addAudit("auth.2fa_recovery_codes", `New recovery codes created from ${ip}`);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ recoveryCodes });
+    }),
+  );
+
+  app.post(
+    "/api/auth/2fa/disable",
+    requireAuth,
+    handle(async (req, res) => {
+      const ip = assertCurrentPassword(req);
+      consumeTwoFactorCode(ip, readString(req.body ?? {}, "code"));
+      store.setTwoFactor(null);
+      store.addAudit("auth.2fa_disabled", `Two-factor sign-in turned off from ${ip}`);
       res.json({ ok: true });
     }),
   );

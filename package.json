@@ -10,7 +10,8 @@
     "build:server": "npm run build -w server",
     "dev": "npm run build -w server && node server/dist/index.js",
     "start": "node server/dist/index.js",
-    "test": "node tests/integration.mjs"
+    "test": "node tests/integration.mjs",
+    "test:auth": "node tests/auth.mjs"
   },
   "version": "0.1.0",
   "workspaces": [

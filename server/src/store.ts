@@ -23,6 +23,15 @@ export interface SessionRecord {
   expiresAt: string;
 }
 
+// Kept apart from admin, which a password change replaces as a whole.
+export interface TwoFactorRecord {
+  secretEncrypted: string;
+  enabledAt: string;
+  // Time step of the last accepted code, so it cannot be used twice.
+  lastCounter: number;
+  recoveryHashes: string[];
+}
+
 export interface AuditEntry {
   id: string;
   at: string;
@@ -216,6 +225,7 @@ export const MAX_COPILOT_MESSAGES = 100;
 
 interface StoreData {
   admin: { passwordHash: string } | null;
+  twoFactor: TwoFactorRecord | null;
   sessions: SessionRecord[];
   servers: ServerRecord[];
   databaseConnections: DbConnectionRecord[];
@@ -262,6 +272,7 @@ export class Store {
     if (!fs.existsSync(this.filePath)) {
       return {
         admin: null,
+        twoFactor: null,
         sessions: [],
         servers: [],
         databaseConnections: [],
@@ -275,6 +286,8 @@ export class Store {
     const parsed = JSON.parse(fs.readFileSync(this.filePath, "utf8")) as Partial<StoreData>;
     return {
       admin: parsed.admin ?? null,
+      // Older data files predate two-factor sign-in.
+      twoFactor: parsed.twoFactor ?? null,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       servers: Array.isArray(parsed.servers) ? parsed.servers : [],
       // Older data files predate the database browser.
@@ -315,6 +328,15 @@ export class Store {
 
   setAdminPasswordHash(passwordHash: string): void {
     this.data.admin = { passwordHash };
+    this.save();
+  }
+
+  get twoFactor(): TwoFactorRecord | null {
+    return this.data.twoFactor;
+  }
+
+  setTwoFactor(twoFactor: TwoFactorRecord | null): void {
+    this.data.twoFactor = twoFactor;
     this.save();
   }
 

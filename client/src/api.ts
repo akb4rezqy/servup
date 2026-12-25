@@ -32,6 +32,8 @@ import type {
   ServerDraft,
   SystemdUnit,
   TestResult,
+  TwoFactorSetup,
+  TwoFactorStatus,
 } from './types';
 
 export class ApiError extends Error {
@@ -107,7 +109,17 @@ export const api = {
   authStatus: () =>
     request<{ setupRequired: boolean; authenticated: boolean }>('/api/auth/status'),
   setup: (password: string) => post('/api/auth/setup', { password }),
-  login: (password: string) => post('/api/auth/login', { password }),
+  login: (password: string, code?: string) =>
+    post<{ ok: boolean; twoFactorRequired?: boolean }>('/api/auth/login', { password, code }),
+  twoFactor: () => request<TwoFactorStatus>('/api/auth/2fa'),
+  setupTwoFactor: (password: string) =>
+    post<TwoFactorSetup>('/api/auth/2fa/setup', { password }),
+  enableTwoFactor: (code: string) =>
+    post<{ recoveryCodes: string[] }>('/api/auth/2fa/enable', { code }),
+  regenerateRecoveryCodes: (password: string, code: string) =>
+    post<{ recoveryCodes: string[] }>('/api/auth/2fa/recovery-codes', { password, code }),
+  disableTwoFactor: (password: string, code: string) =>
+    post('/api/auth/2fa/disable', { password, code }),
   changePassword: (currentPassword: string, newPassword: string) =>
     post('/api/auth/change-password', { currentPassword, newPassword }),
   logout: () => post('/api/auth/logout'),

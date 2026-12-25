@@ -5,6 +5,7 @@ import { LogoutIcon } from '../components/icons';
 import { DetailListSkeleton, PanelSkeleton } from '../components/skeleton';
 import { errorMessage, formatDateTime } from '../format';
 import type { AiSettings, AlertSettings, ApprovalMode } from '../types';
+import { TwoFactorSection } from './TwoFactor';
 
 interface SettingsProps {
   theme: 'dark' | 'light';
@@ -169,6 +170,8 @@ export function Settings({ theme, onThemeChange, onLogout }: SettingsProps) {
           {changingPassword ? 'Changing…' : 'Change password'}
         </button>
       </form>
+
+      <TwoFactorSection />
 
       <AlertsSection />
 
