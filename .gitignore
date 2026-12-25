@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data/
+*.log
+
+# Secrets: never commit
+tunnel-token
+secret.key
+*.pem
+*.key
+.env
+.env.*
