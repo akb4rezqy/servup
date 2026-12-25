@@ -11,6 +11,10 @@ import type {
   CopilotProposal,
   CopilotState,
   CopilotStreamEvent,
+  DiskItem,
+  DiskJob,
+  DiskReport,
+  SiteList,
   CronEntry,
   DbColumn,
   DbConnection,
@@ -394,6 +398,30 @@ export const api = {
     request<{ text: string }>(
       `/api/servers/${encodeURIComponent(id)}/apps/${encodeURIComponent(appId)}/logs`,
     ),
+
+  sites: () => request<SiteList>('/api/sites'),
+  addSite: (name: string, url: string) => post<SiteList>('/api/sites', { name, url }),
+  updateSite: (id: string, patch: { name?: string; url?: string; paused?: boolean }) =>
+    request<SiteList>(`/api/sites/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  deleteSite: (id: string) =>
+    request<SiteList>(`/api/sites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  checkSite: (id: string) => post<SiteList>(`/api/sites/${encodeURIComponent(id)}/check`),
+
+  disk: (id: string) => request<DiskReport>(`/api/servers/${encodeURIComponent(id)}/disk`),
+  diskJob: (id: string) =>
+    request<{ job: DiskJob | null }>(`/api/servers/${encodeURIComponent(id)}/disk/job`),
+  largestFolders: (id: string) =>
+    request<{ folders: { path: string; bytes: number }[] }>(
+      `/api/servers/${encodeURIComponent(id)}/disk/largest`,
+    ),
+  cleanDisk: (id: string, item: DiskItem) =>
+    post<{ job: DiskJob }>(`/api/servers/${encodeURIComponent(id)}/disk/clean`, {
+      itemId: item.id,
+      packages: item.packages,
+    }),
 
   alertSettings: () => request<AlertSettings>('/api/settings/alerts'),
   saveAlertSettings: (draft: AlertSettingsDraft) =>

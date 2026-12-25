@@ -37,6 +37,7 @@ import {
   truncateCommandOutput,
   type ProviderConfig,
 } from "./copilot";
+import { DiskCleaner, DiskHttpError } from "./disk";
 import { isHistoryRange, MetricsStore } from "./metrics";
 import {
   isValidCronSchedule,
@@ -86,7 +87,9 @@ import {
   type DbConnectionRecord,
   type DbEngine,
   type ServerRecord,
+  type SiteRecord,
 } from "./store";
+import { newSite, UptimeMonitor } from "./uptime";
 
 const SESSION_COOKIE = "fleetdeck_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -390,6 +393,10 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
     (server, overview) => metricsStore.record(server.id, overview),
   );
   alertEngine.start();
+
+  const uptime = new UptimeMonitor(store, dataDir, (text) => alertEngine.send(text));
+  uptime.start();
+  const diskCleaner = new DiskCleaner(pool, (action, detail) => store.addAudit(action, detail));
 
   // --- Auth ---------------------------------------------------------------
 
@@ -2567,6 +2574,142 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
     };
   }
 
+  // --- Website uptime -------------------------------------------------------------
+
+  const MAX_SITES = 30;
+
+  function publicSites() {
+    const { botTokenEncrypted, chatId } = store.alerts;
+    return {
+      sites: store.sites.map((site) => uptime.view(site)),
+      telegram: Boolean(botTokenEncrypted && chatId),
+    };
+  }
+
+  function getSiteOr404(id: string): SiteRecord {
+    const site = store.sites.find((entry) => entry.id === id);
+    if (!site) throw new HttpError(404, "Site not found");
+    return site;
+  }
+
+  function readSite(body: Record<string, unknown>): { name: string; url: string } {
+    const raw = readString(body, "url").trim();
+    let url: URL;
+    try {
+      // "example.com" is what people type.
+      url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    } catch {
+      throw new HttpError(400, "Enter a valid address, such as https://example.com");
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new HttpError(400, "The address must start with http:// or https://");
+    }
+    if (url.username || url.password) {
+      throw new HttpError(400, "The address must not contain a username or password");
+    }
+    if (url.href.length > 500) throw new HttpError(400, "The address is too long");
+    const name = readString(body, "name").trim() || url.host;
+    if (name.length > 80) throw new HttpError(400, "The name is too long");
+    return { name, url: url.href };
+  }
+
+  app.get("/api/sites", (_req, res) => {
+    res.json(publicSites());
+  });
+
+  app.post(
+    "/api/sites",
+    handle(async (req, res) => {
+      const { name, url } = readSite((req.body ?? {}) as Record<string, unknown>);
+      const sites = store.sites;
+      if (sites.length >= MAX_SITES) throw new HttpError(400, `${MAX_SITES} sites at most`);
+      if (sites.some((site) => site.url === url)) {
+        throw new HttpError(409, "That address is already being checked");
+      }
+      const site = newSite(name, url);
+      store.setSites([...sites, site]);
+      store.addAudit("site.create", `Uptime check added for ${name} (${url})`);
+      void uptime.check(site.id);
+      res.status(201).json(publicSites());
+    }),
+  );
+
+  app.put(
+    "/api/sites/:siteId",
+    handle(async (req, res) => {
+      const saved = getSiteOr404(req.params.siteId);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const { name, url } = readSite({ name: saved.name, url: saved.url, ...body });
+      const paused = typeof body.paused === "boolean" ? body.paused : saved.paused;
+      if (store.sites.some((site) => site.url === url && site.id !== saved.id)) {
+        throw new HttpError(409, "That address is already being checked");
+      }
+      store.setSites(
+        store.sites.map((site) => (site.id === saved.id ? { ...site, name, url, paused } : site)),
+      );
+      if (url !== saved.url) uptime.reset(saved.id);
+      else if (paused && !saved.paused) uptime.pause(saved.id);
+      store.addAudit(
+        "site.update",
+        `Uptime check ${paused === saved.paused ? "updated" : paused ? "paused" : "resumed"} for ${name} (${url})`,
+      );
+      if (!paused) void uptime.check(saved.id);
+      res.json(publicSites());
+    }),
+  );
+
+  app.delete(
+    "/api/sites/:siteId",
+    handle(async (req, res) => {
+      const saved = getSiteOr404(req.params.siteId);
+      store.setSites(store.sites.filter((site) => site.id !== saved.id));
+      uptime.reset(saved.id);
+      store.addAudit("site.delete", `Uptime check removed for ${saved.name} (${saved.url})`);
+      res.json(publicSites());
+    }),
+  );
+
+  app.post(
+    "/api/sites/:siteId/check",
+    handle(async (req, res) => {
+      const site = getSiteOr404(req.params.siteId);
+      if (site.paused) throw new HttpError(409, "Resume the check first");
+      await uptime.check(site.id);
+      res.json(publicSites());
+    }),
+  );
+
+  // --- Disk cleanup ---------------------------------------------------------------
+
+  app.get(
+    "/api/servers/:id/disk",
+    handle(async (req, res) => {
+      const server = getServerOr404(req.params.id);
+      res.json({ ...(await diskCleaner.measure(server)), job: diskCleaner.job(server.id) });
+    }),
+  );
+
+  app.get("/api/servers/:id/disk/job", (req, res) => {
+    res.json({ job: diskCleaner.job(getServerOr404(req.params.id).id) });
+  });
+
+  app.get(
+    "/api/servers/:id/disk/largest",
+    handle(async (req, res) => {
+      res.json({ folders: await diskCleaner.largest(getServerOr404(req.params.id)) });
+    }),
+  );
+
+  app.post(
+    "/api/servers/:id/disk/clean",
+    handle(async (req, res) => {
+      const server = getServerOr404(req.params.id);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const job = await diskCleaner.start(server, readString(body, "itemId"), body.packages);
+      res.status(202).json({ job });
+    }),
+  );
+
   app.get("/api/settings/alerts", (_req, res) => {
     res.json(publicAlertSettings(store.alerts));
   });
@@ -3391,7 +3534,11 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
       });
       return;
     }
-    if (err instanceof HttpError || err instanceof DbHttpError) {
+    if (
+      err instanceof HttpError ||
+      err instanceof DbHttpError ||
+      err instanceof DiskHttpError
+    ) {
       res.status(err.status).json({ error: err.message });
       return;
     }

@@ -18,6 +18,7 @@ import type { FleetEntry, PortInfo, ProcessInfo } from '../types';
 import { Apps } from './Apps';
 import { Cron } from './Cron';
 import { Databases } from './Databases';
+import { Disk } from './Disk';
 import { Docker } from './Docker';
 import { Files } from './Files';
 import { Logs } from './Logs';
@@ -97,6 +98,7 @@ export function ServerDetail({ serverId, theme, tab, onServerName }: ServerDetai
             {tab === 'Apps' ? <Apps serverId={serverId} /> : null}
             {tab === 'Docker' ? <Docker serverId={serverId} /> : null}
             {tab === 'Cron' ? <Cron serverId={serverId} /> : null}
+            {tab === 'Disk' ? <Disk serverId={serverId} /> : null}
             {tab === 'Nginx' ? <Nginx serverId={serverId} /> : null}
             {tab === 'Files' ? <Files serverId={serverId} /> : null}
             {tab === 'Databases' ? <Databases serverId={serverId} /> : null}

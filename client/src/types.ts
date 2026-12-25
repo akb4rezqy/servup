@@ -377,6 +377,49 @@ export type ApprovalMode =
 
 export type CommandClass = 'readonly' | 'state-changing' | 'destructive';
 
+export interface Site {
+  id: string;
+  name: string;
+  url: string;
+  status: 'up' | 'down' | 'pending' | 'paused';
+  last: { at: string; ok: boolean; ms: number; status: number | null; error: string | null } | null;
+  certExpiresAt: string | null;
+  certWarning: boolean;
+  uptime: { day: number | null; week: number | null; month: number | null };
+  hours: { at: string; ok: number; fail: number; averageMs: number | null }[];
+  incidents: { from: string; to: string | null; error: string }[];
+}
+
+export interface SiteList {
+  sites: Site[];
+  // Whether Telegram alerts are set up.
+  telegram: boolean;
+}
+
+export interface DiskItem {
+  id: string;
+  label: string;
+  description: string;
+  command: string;
+  bytes: number;
+  packages?: string[];
+}
+
+export interface DiskJob {
+  itemId: string;
+  label: string;
+  state: 'running' | 'done' | 'failed';
+  startedAt: string;
+  freedBytes: number | null;
+  error: string | null;
+}
+
+export interface DiskReport {
+  filesystems: { mount: string; totalBytes: number; usedBytes: number; freeBytes: number }[];
+  items: DiskItem[];
+  job: DiskJob | null;
+}
+
 export type AiProvider = 'anthropic' | 'openai' | 'gemini' | 'custom';
 
 export interface AiConnection {

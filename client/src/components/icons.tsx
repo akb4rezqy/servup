@@ -340,6 +340,14 @@ export function MenuIcon({ size = 18 }: IconProps) {
   );
 }
 
+export function DiskIcon({ size = 18 }: IconProps) {
+  return (
+    <svg {...base(size)}>
+      <path d="M5.5 5h13L22 13v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5L5.5 5ZM2 13h20M6 16h.01M10 16h.01" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ size = 18 }: IconProps) {
   return (
     <svg {...base(size)}>

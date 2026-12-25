@@ -5,6 +5,7 @@ import {
   ClockIcon,
   CpuIcon,
   DatabaseIcon,
+  DiskIcon,
   FolderIcon,
   GaugeIcon,
   GlobeIcon,
@@ -27,6 +28,7 @@ export type ServerTab =
   | 'Services'
   | 'Processes'
   | 'Cron'
+  | 'Disk'
   | 'Nginx'
   | 'Ports';
 
@@ -65,6 +67,7 @@ export const SERVER_TAB_GROUPS: ServerTabGroup[] = [
       { name: 'Services', icon: <LayersIcon size={16} /> },
       { name: 'Processes', icon: <CpuIcon size={16} /> },
       { name: 'Cron', icon: <ClockIcon size={16} /> },
+      { name: 'Disk', icon: <DiskIcon size={16} /> },
     ],
   },
   {

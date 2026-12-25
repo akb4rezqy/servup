@@ -125,10 +125,10 @@ export function AiSection() {
         ) : (
           <>
             {settings.connections.length > 0 ? (
-              <ul className="ai-list">
+              <ul className="row-list">
                 {settings.connections.map((connection) => (
                   <li key={connection.id}>
-                    <div className="ai-list-text">
+                    <div className="row-list-text">
                       <strong>{connection.name}</strong>
                       <small>
                         {hostOf(connection.baseUrl)} · {connection.models.length}{' '}
@@ -139,7 +139,7 @@ export function AiSection() {
                         <small>In use: {settings.active.model}</small>
                       ) : null}
                     </div>
-                    <div className="ai-list-actions">
+                    <div className="row-list-side">
                       <button
                         type="button"
                         className="btn btn-small"
