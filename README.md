@@ -71,8 +71,6 @@ npm run dev
 | `ANTHROPIC_API_BASE` | `https://api.anthropic.com` | Claude API base URL |
 | `OPENAI_API_BASE` | `https://api.openai.com/v1` | OpenAI API base URL |
 | `GEMINI_API_BASE` | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini OpenAI-compatible base URL |
-| `UPTIME_POLL_MS` | `60000` | How often each website is checked |
-| `UPTIME_RETRY_MS` | `5000` | Wait before a failed website check is tried again |
 | `UPLOAD_MAX_BYTES` | `104857600` | File manager upload size limit |
 
 ## Telegram alerts
@@ -95,23 +93,6 @@ problem starts, a recovery message when it clears, and a reminder every
 30 minutes while it stays active — not one message per check. The bot token
 is stored encrypted with the same master key as SSH credentials and is never
 shown again after saving; remove it in Settings to pause alerts.
-
-## Website uptime
-
-The Uptime page requests each website once a minute from the machine Servup
-runs on. A failed request is tried again after a few seconds before the site
-counts as down. Any answer below HTTP 400 is up, and so are 401 and 403: a
-sign-in page or bot check still proves the site answers. The page shows the
-last 24 hours, uptime over 24 hours, 7 days, and 30 days, response time,
-recent outages, and the days left on the SSL certificate.
-
-With Telegram alerts set up, a message goes out when a site goes down, when
-it is back, as a reminder on the same interval as server alerts, and when a
-certificate has 14, 7, 3, or 1 days left. Certificates that live for days
-rather than months only use the stages shorter than a third of their life.
-
-The checks cannot report that their own machine is off, because they stop
-with it.
 
 ## Disk cleanup
 
@@ -367,7 +348,6 @@ State lives in `DATA_DIR`:
   history, audit log
 - `secret.key` — the 32-byte master key, created on first start, mode `600`
 - `metrics/` — one monitoring history file per server
-- `uptime.json` — website uptime history
 
 SSH passwords, private keys, database passwords and connection strings,
 app environment values, the Telegram bot token, the two-factor secret, and
@@ -420,8 +400,7 @@ npm test
 `npm run test:auth` covers sign-in, rate limits, two-factor sign-in, and the
 WebSocket origin check against a temporary data directory. `npm run test:ai`
 covers AI connections and the Copilot chat against mock providers.
-`npm run test:disk` covers disk cleanup over SSH with stand-in commands, and
-`npm run test:uptime` covers website checks and their Telegram messages.
+`npm run test:disk` covers disk cleanup over SSH with stand-in commands.
 
 The integration test (`tests/integration.mjs`, currently missing from this
 copy) starts a dummy SSH server with canned command output,

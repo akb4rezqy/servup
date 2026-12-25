@@ -3,7 +3,6 @@ import { api, setUnauthorizedHandler } from './api';
 import { CopilotPanel } from './components/CopilotPanel';
 import { requestLeave } from './components/formpage';
 import {
-  ActivityIcon,
   ArrowLeftIcon,
   GearIcon,
   ListIcon,
@@ -25,14 +24,12 @@ import { Auth } from './views/Auth';
 import { Fleet } from './views/Fleet';
 import { ServerDetail } from './views/ServerDetail';
 import { Settings } from './views/Settings';
-import { Uptime } from './views/Uptime';
 
 type Theme = 'dark' | 'light';
-type View = 'fleet' | 'uptime' | 'audit' | 'settings' | 'detail';
+type View = 'fleet' | 'audit' | 'settings' | 'detail';
 
 const VIEW_TITLES: Record<View, string> = {
   fleet: 'Servers',
-  uptime: 'Website uptime',
   audit: 'Audit log',
   settings: 'Settings',
   detail: 'Server',
@@ -141,7 +138,6 @@ export default function App() {
 
   const navItems = [
     { view: 'fleet' as View, label: 'Servers', icon: <ServerIcon /> },
-    { view: 'uptime' as View, label: 'Uptime', icon: <ActivityIcon /> },
     { view: 'audit' as View, label: 'Audit', icon: <ListIcon /> },
     { view: 'settings' as View, label: 'Settings', icon: <GearIcon /> },
   ];
@@ -213,7 +209,7 @@ export default function App() {
           </nav>
         ) : null}
         <nav className={`sidebar-nav${inServer ? ' sidebar-nav-foot' : ''}`} aria-label="Main">
-          {navItems.filter((item) => !inServer || !['fleet', 'uptime'].includes(item.view)).map((item) => (
+          {navItems.filter((item) => !inServer || item.view !== 'fleet').map((item) => (
             <button
               key={item.view}
               type="button"
@@ -300,7 +296,6 @@ export default function App() {
                 onServerName={setServerName}
               />
             ) : null}
-            {view === 'uptime' ? <Uptime /> : null}
             {view === 'audit' ? <Audit /> : null}
             {view === 'settings' ? (
               <Settings

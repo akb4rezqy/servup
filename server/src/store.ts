@@ -275,15 +275,6 @@ export type CopilotMessage =
 // so each server keeps only the most recent messages.
 export const MAX_COPILOT_MESSAGES = 100;
 
-// A website checked for uptime; its history lives in uptime.json.
-export interface SiteRecord {
-  id: string;
-  name: string;
-  url: string;
-  paused: boolean;
-  createdAt: string;
-}
-
 interface StoreData {
   admin: { passwordHash: string } | null;
   twoFactor: TwoFactorRecord | null;
@@ -291,7 +282,6 @@ interface StoreData {
   servers: ServerRecord[];
   databaseConnections: DbConnectionRecord[];
   apps: AppRecord[];
-  sites: SiteRecord[];
   audit: AuditEntry[];
   alerts: AlertSettings;
   ai: AiSettings;
@@ -339,7 +329,6 @@ export class Store {
         servers: [],
         databaseConnections: [],
         apps: [],
-        sites: [],
         audit: [],
         alerts: { ...DEFAULT_ALERT_SETTINGS },
         ai: loadAiSettings(),
@@ -359,8 +348,6 @@ export class Store {
         : [],
       // Older data files predate the Apps tab.
       apps: Array.isArray(parsed.apps) ? parsed.apps : [],
-      // Older data files predate website checks.
-      sites: Array.isArray(parsed.sites) ? parsed.sites : [],
       audit: Array.isArray(parsed.audit) ? parsed.audit : [],
       // Older data files predate alerts; defaults fill the gaps.
       alerts: { ...DEFAULT_ALERT_SETTINGS, ...(parsed.alerts ?? {}) },
@@ -573,15 +560,6 @@ export class Store {
 
   setAlerts(alerts: AlertSettings): void {
     this.data.alerts = { ...alerts };
-    this.save();
-  }
-
-  get sites(): SiteRecord[] {
-    return this.data.sites.map((site) => ({ ...site }));
-  }
-
-  setSites(sites: SiteRecord[]): void {
-    this.data.sites = sites;
     this.save();
   }
 

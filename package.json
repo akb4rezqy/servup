@@ -13,8 +13,7 @@
     "test": "node tests/integration.mjs",
     "test:ai": "node tests/ai.mjs",
     "test:auth": "node tests/auth.mjs",
-    "test:disk": "node tests/disk.mjs",
-    "test:uptime": "node tests/uptime.mjs"
+    "test:disk": "node tests/disk.mjs"
   },
   "version": "0.1.0",
   "workspaces": [

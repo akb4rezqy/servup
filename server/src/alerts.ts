@@ -25,10 +25,6 @@ export function pollIntervalMs(): number {
   return envMs("ALERT_POLL_MS", DEFAULT_POLL_MS);
 }
 
-export function alertCooldownMs(): number {
-  return envMs("ALERT_COOLDOWN_MS", DEFAULT_COOLDOWN_MS);
-}
-
 // The token only ever appears in the request URL path, which Telegram
 // requires. It is never logged, audited, or included in error messages.
 export async function sendTelegramMessage(
@@ -120,13 +116,6 @@ export class AlertEngine {
     }
   }
 
-  // For other monitors, such as website checks. False when Telegram is not
-  // set up or did not take the message.
-  async send(text: string): Promise<boolean> {
-    const credentials = this.credentials();
-    return credentials ? this.notify(credentials, text) : false;
-  }
-
   private currentProblems(overview: AlertOverview): Problem[] {
     const settings = this.store.alerts;
     const problems: Problem[] = [];
@@ -172,7 +161,7 @@ export class AlertEngine {
     const credentials = this.credentials();
     this.polling = true;
     try {
-      const cooldownMs = alertCooldownMs();
+      const cooldownMs = envMs("ALERT_COOLDOWN_MS", DEFAULT_COOLDOWN_MS);
       const servers = this.store.listServers();
       const knownIds = new Set(servers.map((server) => server.id));
       for (const serverId of [...this.active.keys()]) {

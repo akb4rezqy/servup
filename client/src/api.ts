@@ -14,7 +14,6 @@ import type {
   DiskItem,
   DiskJob,
   DiskReport,
-  SiteList,
   CronEntry,
   DbColumn,
   DbConnection,
@@ -398,17 +397,6 @@ export const api = {
     request<{ text: string }>(
       `/api/servers/${encodeURIComponent(id)}/apps/${encodeURIComponent(appId)}/logs`,
     ),
-
-  sites: () => request<SiteList>('/api/sites'),
-  addSite: (name: string, url: string) => post<SiteList>('/api/sites', { name, url }),
-  updateSite: (id: string, patch: { name?: string; url?: string; paused?: boolean }) =>
-    request<SiteList>(`/api/sites/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(patch),
-    }),
-  deleteSite: (id: string) =>
-    request<SiteList>(`/api/sites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  checkSite: (id: string) => post<SiteList>(`/api/sites/${encodeURIComponent(id)}/check`),
 
   disk: (id: string) => request<DiskReport>(`/api/servers/${encodeURIComponent(id)}/disk`),
   diskJob: (id: string) =>
