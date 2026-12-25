@@ -72,7 +72,10 @@ import {
 import {
   APPROVAL_MODES,
   Store,
-  type AiSettings,
+  AI_PROVIDERS,
+  type AiConnection,
+  type AiProvider,
+  type AiSelection,
   type ApprovalMode,
   type AlertSettings,
   type AppRecord,
@@ -2664,15 +2667,38 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
     }),
   );
 
-  // --- AI Copilot settings ------------------------------------------------------
+  // --- AI connections -------------------------------------------------------------
 
-  function publicAiSettings(settings: AiSettings) {
+  // Overridable for a corporate proxy and for tests.
+  const AI_ENDPOINTS: Record<Exclude<AiProvider, "custom">, string> = {
+    anthropic: process.env.ANTHROPIC_API_BASE ?? "https://api.anthropic.com",
+    openai: process.env.OPENAI_API_BASE ?? "https://api.openai.com/v1",
+    gemini:
+      process.env.GEMINI_API_BASE ?? "https://generativelanguage.googleapis.com/v1beta/openai",
+  };
+  const MAX_AI_CONNECTIONS = 20;
+  const MAX_AI_MODELS = 30;
+
+  function aiBaseUrl(connection: Pick<AiConnection, "provider" | "baseUrl">): string {
+    return connection.provider === "custom"
+      ? (connection.baseUrl ?? "")
+      : AI_ENDPOINTS[connection.provider];
+  }
+
+  function publicAiConnection(connection: AiConnection) {
     return {
-      baseUrl: settings.baseUrl,
-      model: settings.model,
-      configured: settings.apiKeyEncrypted !== null,
-      approvalMode: settings.approvalMode,
+      id: connection.id,
+      name: connection.name,
+      provider: connection.provider,
+      baseUrl: aiBaseUrl(connection),
+      models: connection.models,
+      hasKey: connection.apiKeyEncrypted !== null,
     };
+  }
+
+  function publicAiSettings() {
+    const { connections, active, approvalMode } = store.ai;
+    return { connections: connections.map(publicAiConnection), active, approvalMode };
   }
 
   function validateAiBaseUrl(raw: string): string {
@@ -2699,140 +2725,214 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
     return trimmed;
   }
 
-  // Draft fields from the settings form win; absent fields fall back to the
-  // saved settings so Test connection works before and after saving. An
-  // empty API key in the draft means "keep the saved one".
-  function aiProviderConfig(body: Record<string, unknown>): ProviderConfig {
-    const saved = store.ai;
-    const baseUrl =
-      body.baseUrl === undefined
-        ? saved.baseUrl
-        : validateAiBaseUrl(readString(body, "baseUrl"));
-    const model =
-      body.model === undefined ? saved.model : readString(body, "model").trim();
-    if (model.length > 200) throw new HttpError(400, "Model name is too long");
-    const draftKey = readString(body, "apiKey").trim();
-    // A saved key belongs to the provider it was saved for. Testing a
-    // different provider with an empty key field must not send the old
-    // provider's key to the new host.
-    const sameProvider =
-      new URL(baseUrl).origin === new URL(saved.baseUrl).origin;
-    const apiKey = draftKey
-      ? draftKey
-      : sameProvider && saved.apiKeyEncrypted
-        ? decryptCredential(saved.apiKeyEncrypted, store.masterKey)
-        : null;
-    return { baseUrl, model, apiKey };
+  function getAiConnectionOr404(id: string): AiConnection {
+    const connection = store.ai.connections.find((entry) => entry.id === id);
+    if (!connection) throw new HttpError(404, "AI connection not found");
+    return connection;
   }
 
-  function requireAiReady(config: ProviderConfig): void {
-    if (!config.model) {
-      throw new HttpError(
-        400,
-        "Set an AI model in Settings before using the copilot.",
-      );
+  function readAiModel(value: unknown): string {
+    const model = typeof value === "string" ? value.trim() : "";
+    if (model.length > 200) throw new HttpError(400, "Model name is too long");
+    return model;
+  }
+
+  // Reads the form over the saved connection, if there is one. The provider
+  // is fixed once saved. An empty key keeps the saved one, but only while the
+  // address stays the same: a key never goes to a different host.
+  function readAiConnection(
+    body: Record<string, unknown>,
+    saved: AiConnection | null,
+  ): AiConnection {
+    const provider = saved?.provider ?? (readString(body, "provider") as AiProvider);
+    if (!AI_PROVIDERS.includes(provider)) throw new HttpError(400, "Unknown AI provider");
+    const baseUrl =
+      provider === "custom" ? validateAiBaseUrl(readString(body, "baseUrl")) : null;
+    const name = readString(body, "name").trim();
+    if (name.length > 60) throw new HttpError(400, "Connection name is too long");
+    const models = [
+      ...new Set((Array.isArray(body.models) ? body.models : []).map(readAiModel).filter(Boolean)),
+    ];
+    if (models.length > MAX_AI_MODELS) {
+      throw new HttpError(400, `A connection can hold ${MAX_AI_MODELS} models at most`);
     }
-    if (!config.apiKey && /(^|\.)api\.openai\.com$/i.test(new URL(config.baseUrl).hostname)) {
-      throw new HttpError(400, "Set an API key in Settings before using the copilot.");
+    const apiKey = readString(body, "apiKey").trim();
+    if (apiKey.length > 500) throw new HttpError(400, "API key is too long");
+    const sameHost =
+      saved !== null &&
+      (baseUrl === null || new URL(baseUrl).origin === new URL(aiBaseUrl(saved)).origin);
+    const apiKeyEncrypted = apiKey
+      ? encryptCredential(apiKey, store.masterKey)
+      : sameHost
+        ? (saved?.apiKeyEncrypted ?? null)
+        : null;
+    if (!apiKeyEncrypted && provider !== "custom") {
+      throw new HttpError(400, "Enter an API key for this provider");
     }
+    return {
+      id: saved?.id ?? crypto.randomUUID(),
+      name,
+      provider,
+      baseUrl,
+      models,
+      apiKeyEncrypted,
+    };
+  }
+
+  function aiProviderConfig(connection: AiConnection, model: string): ProviderConfig {
+    return {
+      provider: connection.provider,
+      baseUrl: aiBaseUrl(connection),
+      model,
+      apiKey: connection.apiKeyEncrypted
+        ? decryptCredential(connection.apiKeyEncrypted, store.masterKey)
+        : null,
+    };
+  }
+
+  function readAiSelection(value: unknown): AiSelection {
+    const input = (value ?? {}) as Record<string, unknown>;
+    const connection = getAiConnectionOr404(readString(input, "connectionId"));
+    const model = readString(input, "model");
+    if (!connection.models.includes(model)) {
+      throw new HttpError(400, "That model is not part of the connection any more. Pick another.");
+    }
+    return { connectionId: connection.id, model };
+  }
+
+  // Keeps the selected model valid after a connection changed or went away.
+  // Another connection is never chosen automatically while one was selected:
+  // that would send server data to a provider nobody picked.
+  function saveAiConnections(connections: AiConnection[]): void {
+    const current = store.ai;
+    let active = current.active;
+    const selected = connections.find((entry) => entry.id === active?.connectionId);
+    if (active && !selected?.models.includes(active.model)) {
+      active = selected?.models[0]
+        ? { connectionId: selected.id, model: selected.models[0] }
+        : null;
+    } else if (!active && current.connections.length === 0 && connections[0]?.models[0]) {
+      active = { connectionId: connections[0].id, model: connections[0].models[0] };
+    }
+    store.setAi({ ...current, connections, active });
+  }
+
+  function requireAiName(connection: AiConnection): void {
+    if (!connection.name) throw new HttpError(400, "Give the connection a name");
+    if (connection.models.length === 0) throw new HttpError(400, "Add at least one model");
   }
 
   app.get("/api/settings/ai", (_req, res) => {
-    res.json(publicAiSettings(store.ai));
+    res.json(publicAiSettings());
   });
 
   app.put(
     "/api/settings/ai",
     handle(async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const current = store.ai;
-      const baseUrl =
-        body.baseUrl === undefined
-          ? current.baseUrl
-          : validateAiBaseUrl(readString(body, "baseUrl"));
-      const model =
-        body.model === undefined ? current.model : readString(body, "model").trim();
-      if (model.length > 200) throw new HttpError(400, "Model name is too long");
-      const apiKey = readString(body, "apiKey").trim();
-      if (apiKey.length > 500) throw new HttpError(400, "API key is too long");
-      const approvalMode =
-        body.approvalMode === undefined
-          ? current.approvalMode
-          : (readString(body, "approvalMode") as ApprovalMode);
-      if (!APPROVAL_MODES.includes(approvalMode)) {
-        throw new HttpError(400, "Unknown command approval mode");
+      const next = store.ai;
+      if (body.approvalMode !== undefined) {
+        next.approvalMode = readString(body, "approvalMode") as ApprovalMode;
+        if (!APPROVAL_MODES.includes(next.approvalMode)) {
+          throw new HttpError(400, "Unknown command approval mode");
+        }
       }
-      // Switching provider without entering a new key drops the old one
-      // instead of silently reusing it against the new host.
-      const providerChanged =
-        new URL(baseUrl).origin !== new URL(current.baseUrl).origin;
-      const next: AiSettings = {
-        baseUrl,
-        model,
-        approvalMode,
-        apiKeyEncrypted: apiKey
-          ? encryptCredential(apiKey, store.masterKey)
-          : providerChanged
-            ? null
-            : current.apiKeyEncrypted,
-      };
+      if (body.active !== undefined) next.active = readAiSelection(body.active);
       store.setAi(next);
+      const connection = next.connections.find((entry) => entry.id === next.active?.connectionId);
       store.addAudit(
         "ai.settings",
-        `AI copilot settings updated: ${next.baseUrl}, model ${next.model || "unset"}, ` +
-          `command approval ${next.approvalMode}` +
-          `${apiKey ? ", API key replaced" : providerChanged && current.apiKeyEncrypted ? ", saved API key cleared for the new provider" : ""}`,
+        `AI copilot settings updated: ${connection ? `${connection.name}, model ${next.active?.model}` : "no model"}, ` +
+          `command approval ${next.approvalMode}`,
       );
-      res.json(publicAiSettings(next));
-    }),
-  );
-
-  app.delete(
-    "/api/settings/ai/key",
-    handle(async (_req, res) => {
-      store.setAi({ ...store.ai, apiKeyEncrypted: null });
-      store.addAudit("ai.key_delete", "AI provider API key removed from settings");
-      res.json(publicAiSettings(store.ai));
+      res.json(publicAiSettings());
     }),
   );
 
   app.post(
+    "/api/settings/ai/connections",
+    handle(async (req, res) => {
+      const connection = readAiConnection((req.body ?? {}) as Record<string, unknown>, null);
+      requireAiName(connection);
+      const { connections } = store.ai;
+      if (connections.length >= MAX_AI_CONNECTIONS) {
+        throw new HttpError(400, `${MAX_AI_CONNECTIONS} AI connections at most`);
+      }
+      saveAiConnections([...connections, connection]);
+      store.addAudit(
+        "ai.connection_create",
+        `AI connection ${connection.name} added (${aiBaseUrl(connection)})`,
+      );
+      res.status(201).json(publicAiSettings());
+    }),
+  );
+
+  app.put(
+    "/api/settings/ai/connections/:connectionId",
+    handle(async (req, res) => {
+      const saved = getAiConnectionOr404(req.params.connectionId);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const next = readAiConnection(body, saved);
+      requireAiName(next);
+      saveAiConnections(
+        store.ai.connections.map((entry) => (entry.id === saved.id ? next : entry)),
+      );
+      store.addAudit(
+        "ai.connection_update",
+        `AI connection ${next.name} updated (${aiBaseUrl(next)})` +
+          `${readString(body, "apiKey").trim() ? ", API key replaced" : saved.apiKeyEncrypted && !next.apiKeyEncrypted ? ", saved API key cleared for the new address" : ""}`,
+      );
+      res.json(publicAiSettings());
+    }),
+  );
+
+  app.delete(
+    "/api/settings/ai/connections/:connectionId",
+    handle(async (req, res) => {
+      const saved = getAiConnectionOr404(req.params.connectionId);
+      saveAiConnections(store.ai.connections.filter((entry) => entry.id !== saved.id));
+      store.addAudit("ai.connection_delete", `AI connection ${saved.name} removed`);
+      res.json(publicAiSettings());
+    }),
+  );
+
+  // Test and model listing work on the form as it is now, saved or not.
+  function draftAiConnection(req: Request): AiConnection {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const id = readString(body, "id");
+    return readAiConnection(body, id ? getAiConnectionOr404(id) : null);
+  }
+
+  app.post(
     "/api/settings/ai/test",
     handle(async (req, res) => {
-      const config = aiProviderConfig((req.body ?? {}) as Record<string, unknown>);
-      requireAiReady(config);
+      const connection = draftAiConnection(req);
+      const model = readAiModel((req.body as Record<string, unknown>).model);
+      if (!model) throw new HttpError(400, "Add a model to test the connection with");
+      const config = aiProviderConfig(connection, model);
       try {
         await testProvider(config);
       } catch (err) {
         store.addAudit(
           "ai.test_failed",
-          `AI provider test failed for ${config.baseUrl} model ${config.model}`,
+          `AI provider test failed for ${config.baseUrl} model ${model}`,
         );
         throw err;
       }
-      store.addAudit(
-        "ai.test",
-        `AI provider test succeeded for ${config.baseUrl} model ${config.model}`,
-      );
+      store.addAudit("ai.test", `AI provider test succeeded for ${config.baseUrl} model ${model}`);
       res.json({ ok: true });
     }),
   );
 
-  // Model list for the Settings picker. Same draft handling as /test, so
-  // the saved key only ever goes to the provider it was saved for; no model
-  // needs to be set yet, picking one is the point.
   app.post(
     "/api/settings/ai/models",
     handle(async (req, res) => {
-      const config = aiProviderConfig((req.body ?? {}) as Record<string, unknown>);
+      const config = aiProviderConfig(draftAiConnection(req), "");
       let models: string[];
       try {
         models = await listProviderModels(config);
       } catch (err) {
-        store.addAudit(
-          "ai.models_failed",
-          `AI provider model list failed for ${config.baseUrl}`,
-        );
+        store.addAudit("ai.models_failed", `AI provider model list failed for ${config.baseUrl}`);
         throw err;
       }
       store.addAudit(
@@ -2952,10 +3052,13 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
       const settings = store.ai;
       res.json({
         messages: store.getCopilotChat(server.id).map(serializeCopilotMessage),
-        configured: settings.model.length > 0,
-        model: settings.model,
-        baseUrl: settings.baseUrl,
-        hasKey: settings.apiKeyEncrypted !== null,
+        connections: settings.connections.map((connection) => ({
+          id: connection.id,
+          name: connection.name,
+          host: new URL(aiBaseUrl(connection)).host,
+          models: connection.models,
+        })),
+        active: settings.active,
         approvalMode: settings.approvalMode,
       });
     }),
@@ -3015,8 +3118,14 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
       if (text.length > 4000) {
         throw new HttpError(400, "Message is too long (4000 characters max)");
       }
-      const config = aiProviderConfig({});
-      requireAiReady(config);
+      // The panel names the model it shows, so a switch in another tab cannot
+      // send this conversation to a provider the admin does not see here.
+      const selection = body.selection ? readAiSelection(body.selection) : store.ai.active;
+      if (!selection) throw new HttpError(400, "Choose an AI model before using the copilot.");
+      const config = aiProviderConfig(
+        getAiConnectionOr404(selection.connectionId),
+        selection.model,
+      );
       const approvalMode = store.ai.approvalMode;
       if (copilotStreaming.has(server.id)) {
         throw new HttpError(409, "The copilot is already answering for this server");
@@ -3056,6 +3165,13 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
         if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
       };
 
+      send({ type: "start" });
+      // Models can think for a while without output; proxies drop silent
+      // connections.
+      const heartbeat = setInterval(() => {
+        if (!res.writableEnded) res.write(": waiting\n\n");
+      }, 15000);
+
       let fullText = "";
       const parser = new ProposalStreamParser(
         (chunk) => send({ type: "delta", text: chunk }),
@@ -3081,6 +3197,7 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
           role: "assistant",
           text: fullText,
           proposals: parser.proposals,
+          model: selection.model,
           at: new Date().toISOString(),
         };
         const current = store.getCopilotChat(server.id);
@@ -3098,10 +3215,11 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
           },
           ...historyToTurns(messages),
         ];
-        fullText = await streamChatCompletion(config, turns, abort.signal, (delta) => {
+        await streamChatCompletion(config, turns, abort.signal, (delta) => {
+          fullText += delta;
           parser.push(delta);
         });
-        parser.finish();
+        parser.finish(true);
         const saved = saveAssistant();
         if (!saved) {
           send({
@@ -3124,7 +3242,7 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
           });
         }
       } catch (err) {
-        parser.finish();
+        parser.finish(false);
         // Keep whatever partial answer arrived, including on user Stop.
         const saved = saveAssistant();
         if (!abort.signal.aborted) {
@@ -3134,6 +3252,7 @@ export function createFleetdeck(dataDir: string): FleetdeckApp {
         }
       } finally {
         finished = true;
+        clearInterval(heartbeat);
         copilotStreaming.delete(server.id);
         if (!res.writableEnded) res.end();
       }

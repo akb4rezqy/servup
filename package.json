@@ -11,6 +11,7 @@
     "dev": "npm run build -w server && node server/dist/index.js",
     "start": "node server/dist/index.js",
     "test": "node tests/integration.mjs",
+    "test:ai": "node tests/ai.mjs",
     "test:auth": "node tests/auth.mjs"
   },
   "version": "0.1.0",

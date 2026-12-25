@@ -68,6 +68,9 @@ npm run dev
 | `ALERT_POLL_MS` | `60000` | How often each server is polled for alerts and monitoring samples |
 | `ALERT_COOLDOWN_MS` | `1800000` | Reminder interval while a problem stays active |
 | `TELEGRAM_API_BASE` | `https://api.telegram.org` | Telegram Bot API base URL |
+| `ANTHROPIC_API_BASE` | `https://api.anthropic.com` | Claude API base URL |
+| `OPENAI_API_BASE` | `https://api.openai.com/v1` | OpenAI API base URL |
+| `GEMINI_API_BASE` | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini OpenAI-compatible base URL |
 | `UPLOAD_MAX_BYTES` | `104857600` | File manager upload size limit |
 
 ## Telegram alerts
@@ -225,23 +228,30 @@ Cloudflare Tunnel public hostname to add by hand, once.
 
 ## AI Copilot
 
-Each server detail page has a Copilot side panel: a chat with an OpenAI-compatible
-model about that server. Configure the provider under Settings, AI Copilot:
+Each server detail page has a Copilot side panel: a chat with an AI model
+about that server. Add one or more providers under Settings, AI connections,
+then pick the model in the panel:
 
-| Provider | Base URL | API key |
+| Provider | Address | API key |
 | --- | --- | --- |
-| OpenAI | `https://api.openai.com/v1` | required |
-| OpenRouter | `https://openrouter.ai/api/v1` | required |
-| Local gateway (for example 9Router) | the gateway's `/v1` URL | as the gateway requires |
-| Ollama | `http://127.0.0.1:11434/v1` | leave empty |
+| Claude | fixed (Anthropic API, through the official SDK) | required |
+| OpenAI | fixed | required |
+| Gemini | fixed (Google's OpenAI-compatible API) | required |
+| Custom | any OpenAI-compatible `/v1` URL, for example `https://openrouter.ai/api/v1` or Ollama at `http://127.0.0.1:11434/v1` | as the provider requires |
 
-Set the model name the provider expects (for example `gpt-5-mini` or an
-Ollama tag), or use Load models to pick from the names the provider lists,
-and use Test connection to check the endpoint, key, and model before
-saving. The API key is encrypted with the same vault as SSH
-credentials and is never shown again; only whether one is configured.
-Switching to a different provider host clears the saved key unless a new
-one is entered, so one provider's key is never sent to another.
+API access is billed by each provider separately from chat subscriptions
+such as Claude Pro or ChatGPT Plus. Use Load models to pick from the names
+the provider lists, and Test connection to check the address, key, and
+model before saving. API keys are encrypted with the same vault as SSH
+credentials and are never shown again. Moving a custom connection to another
+host clears its saved key unless a new one is entered, so one provider's key
+is never sent to another.
+
+The selected model is shared by all servers. Switching to another provider
+in the middle of a conversation asks first, because the whole conversation
+goes to the new provider with the next message. Servup never switches
+provider on its own when one fails. An answer that is cut off (length limit,
+error, Stop) never turns half a command into a proposal.
 
 With each message, Servup sends the provider a small snapshot of the
 server: name, OS and kernel, uptime, load, CPU, memory, and disk use, the
@@ -257,7 +267,7 @@ is stored per server (last 100 messages) and can be cleared from the panel.
 
 The model can propose shell commands. Servup classifies each proposal
 in the backend into one of three classes, and the approval mode under
-Settings, AI Copilot decides which classes run without a click:
+Settings, Copilot command approval decides which classes run without a click:
 
 - **Read-only runs automatically** (the default): diagnostics that change
   nothing — `df`, `free`, `ls`, `cat`/`head`/`tail`, `ps`, `ss`,
@@ -320,7 +330,7 @@ State lives in `DATA_DIR`:
 
 - `fleetdeck.json` — admin password hash, two-factor settings, sessions, server records, saved
   database connections, app definitions with encrypted env values and
-  deploy history, alert settings, AI provider settings and copilot chat
+  deploy history, alert settings, AI connections and copilot chat
   history, audit log
 - `secret.key` — the 32-byte master key, created on first start, mode `600`
 - `metrics/` — one monitoring history file per server
@@ -374,7 +384,8 @@ npm test
 ```
 
 `npm run test:auth` covers sign-in, rate limits, two-factor sign-in, and the
-WebSocket origin check against a temporary data directory.
+WebSocket origin check against a temporary data directory. `npm run test:ai`
+covers AI connections and the Copilot chat against mock providers.
 
 The integration test (`tests/integration.mjs`, currently missing from this
 copy) starts a dummy SSH server with canned command output,
@@ -456,11 +467,11 @@ gateway, or Ollama endpoint.
   structure is sampled from the first document, and host/port MongoDB
   connections authenticate against the `admin` database; use a connection
   string when the user lives elsewhere.
-- Copilot: one provider and model for the whole panel, one conversation per
+- Copilot: one selected model for the whole panel, one conversation per
   server, no attachments or tool use beyond proposed commands. The
   destructive-command check is a pattern list; it cannot recognise every
   harmful command. The read-only classifier is an allowlist and errs
   toward asking, but it judges the command text, not what a program does
   with its arguments, so a read-only classification is a strong hint,
-  not a proof. Providers that do not speak OpenAI-style streaming chat
-  completions will not work.
+  not a proof. Custom providers must speak OpenAI-style streaming chat
+  completions.

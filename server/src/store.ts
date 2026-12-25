@@ -144,9 +144,6 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   diskThreshold: 90,
 };
 
-// AI Copilot provider settings. The endpoint is any OpenAI-compatible API
-// (OpenAI, OpenRouter, a local gateway, Ollama); the key is encrypted with
-// the same master key as SSH credentials and never leaves the backend.
 // How much the admin has to click before a proposed command runs. The
 // backend classifies every proposal (read-only, state-changing, or
 // destructive) and the mode decides which classes run on their own;
@@ -161,21 +158,74 @@ export const APPROVAL_MODES: ApprovalMode[] = [
 
 export type CommandClass = "readonly" | "state-changing" | "destructive";
 
-export interface AiSettings {
-  baseUrl: string;
-  model: string;
+export type AiProvider = "anthropic" | "openai" | "gemini" | "custom";
+
+export const AI_PROVIDERS: AiProvider[] = ["anthropic", "openai", "gemini", "custom"];
+
+// One saved AI account. The key is encrypted with the same master key as SSH
+// credentials and only ever sent to this connection's own endpoint.
+export interface AiConnection {
+  id: string;
+  name: string;
+  provider: AiProvider;
+  // Only for "custom" (any OpenAI-compatible API); the others are fixed.
+  baseUrl: string | null;
+  // Models offered in the Copilot panel.
+  models: string[];
   apiKeyEncrypted: string | null;
+}
+
+export interface AiSelection {
+  connectionId: string;
+  model: string;
+}
+
+export interface AiSettings {
+  connections: AiConnection[];
+  active: AiSelection | null;
   approvalMode: ApprovalMode;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
-  baseUrl: "https://api.openai.com/v1",
-  model: "",
-  apiKeyEncrypted: null,
+  connections: [],
+  active: null,
   // Read-only diagnostics run without a click; anything that changes
   // state still waits for approval.
   approvalMode: "auto-readonly",
 };
+
+// Before connections existed there was a single provider with one model.
+function loadAiSettings(
+  parsed: Partial<AiSettings> & {
+    baseUrl?: string;
+    model?: string;
+    apiKeyEncrypted?: string | null;
+  } = {},
+): AiSettings {
+  const approvalMode = APPROVAL_MODES.includes(parsed.approvalMode as ApprovalMode)
+    ? (parsed.approvalMode as ApprovalMode)
+    : DEFAULT_AI_SETTINGS.approvalMode;
+  if (Array.isArray(parsed.connections)) {
+    return { connections: parsed.connections, active: parsed.active ?? null, approvalMode };
+  }
+  if (!parsed.baseUrl || (!parsed.model && !parsed.apiKeyEncrypted)) {
+    return { ...DEFAULT_AI_SETTINGS, connections: [], approvalMode };
+  }
+  const isOpenAi = parsed.baseUrl === "https://api.openai.com/v1";
+  const connection: AiConnection = {
+    id: crypto.randomUUID(),
+    name: isOpenAi ? "OpenAI" : new URL(parsed.baseUrl).host,
+    provider: isOpenAi ? "openai" : "custom",
+    baseUrl: isOpenAi ? null : parsed.baseUrl,
+    models: parsed.model ? [parsed.model] : [],
+    apiKeyEncrypted: parsed.apiKeyEncrypted ?? null,
+  };
+  return {
+    connections: [connection],
+    active: parsed.model ? { connectionId: connection.id, model: parsed.model } : null,
+    approvalMode,
+  };
+}
 
 // One shell command the model proposed inside an assistant message. Whether
 // it runs on its own depends on its class and the approval mode;
@@ -200,6 +250,8 @@ export type CopilotMessage =
       role: "assistant";
       text: string;
       proposals: CopilotProposal[];
+      // Which model answered; absent on older messages.
+      model?: string;
       at: string;
     }
   | {
@@ -279,7 +331,7 @@ export class Store {
         apps: [],
         audit: [],
         alerts: { ...DEFAULT_ALERT_SETTINGS },
-        ai: { ...DEFAULT_AI_SETTINGS },
+        ai: loadAiSettings(),
         copilotChats: {},
       };
     }
@@ -300,13 +352,7 @@ export class Store {
       // Older data files predate alerts; defaults fill the gaps.
       alerts: { ...DEFAULT_ALERT_SETTINGS, ...(parsed.alerts ?? {}) },
       // Older data files predate the AI copilot and its approval modes.
-      ai: {
-        ...DEFAULT_AI_SETTINGS,
-        ...(parsed.ai ?? {}),
-        approvalMode: APPROVAL_MODES.includes(parsed.ai?.approvalMode as ApprovalMode)
-          ? (parsed.ai?.approvalMode as ApprovalMode)
-          : DEFAULT_AI_SETTINGS.approvalMode,
-      },
+      ai: loadAiSettings(parsed.ai),
       copilotChats:
         parsed.copilotChats && typeof parsed.copilotChats === "object"
           ? parsed.copilotChats

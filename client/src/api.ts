@@ -1,6 +1,8 @@
 import type {
+  AiConnectionDraft,
+  AiSelection,
   AiSettings,
-  AiSettingsDraft,
+  ApprovalMode,
   AlertSettings,
   AlertSettingsDraft,
   AppDraft,
@@ -404,14 +406,22 @@ export const api = {
   testAlert: () => post<{ ok: boolean }>('/api/settings/alerts/test'),
 
   aiSettings: () => request<AiSettings>('/api/settings/ai'),
-  saveAiSettings: (draft: AiSettingsDraft) =>
+  saveAiSettings: (patch: { approvalMode?: ApprovalMode; active?: AiSelection }) =>
     request<AiSettings>('/api/settings/ai', {
       method: 'PUT',
-      body: JSON.stringify(draft),
+      body: JSON.stringify(patch),
     }),
-  deleteAiKey: () => request<AiSettings>('/api/settings/ai/key', { method: 'DELETE' }),
-  testAi: (draft: AiSettingsDraft) => post<{ ok: boolean }>('/api/settings/ai/test', draft),
-  listAiModels: (draft: AiSettingsDraft) =>
+  saveAiConnection: (draft: AiConnectionDraft) =>
+    request<AiSettings>(
+      `/api/settings/ai/connections${draft.id ? `/${encodeURIComponent(draft.id)}` : ''}`,
+      { method: draft.id ? 'PUT' : 'POST', body: JSON.stringify(draft) },
+    ),
+  deleteAiConnection: (id: string) =>
+    request<AiSettings>(`/api/settings/ai/connections/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  testAi: (draft: AiConnectionDraft & { model: string }) => post<{ ok: boolean }>('/api/settings/ai/test', draft),
+  listAiModels: (draft: AiConnectionDraft) =>
     post<{ models: string[] }>('/api/settings/ai/models', draft),
 
   copilotState: (id: string) =>
@@ -436,7 +446,7 @@ export const api = {
 // an abort instead of trusting its local draft.
 export async function streamCopilot(
   id: string,
-  body: { message: string } | { continue: true },
+  body: ({ message: string } | { continue: true }) & { selection: AiSelection },
   signal: AbortSignal,
   onEvent: (event: CopilotStreamEvent) => void,
 ): Promise<void> {

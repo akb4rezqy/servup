@@ -1,14 +1,16 @@
 import crypto from "node:crypto";
 import type { Metrics, ProcessInfo, SystemdUnit } from "./parsers";
+import { listClaudeModels, streamClaude, testClaude } from "./claude";
 import type {
+  AiProvider,
   ApprovalMode,
   CommandClass,
   CopilotMessage,
   CopilotProposal,
 } from "./store";
 
-// AI Copilot: chat with an OpenAI-compatible provider about one managed
-// server. The model never runs anything itself; it proposes shell commands
+// AI Copilot: chat with an AI provider about one managed server. Claude goes
+// through the Anthropic SDK (see claude.ts), the rest speak the OpenAI API. The model never runs anything itself; it proposes shell commands
 // in a fenced block, Fleetdeck classifies each proposal (read-only,
 // state-changing, destructive), and the admin's approval mode decides
 // which classes run automatically and which wait for a click.
@@ -24,6 +26,7 @@ export class CopilotHttpError extends Error {
 }
 
 export interface ProviderConfig {
+  provider: AiProvider;
   baseUrl: string;
   model: string;
   // Null for local endpoints that need no key (Ollama, some gateways).
@@ -36,6 +39,9 @@ export interface ChatTurn {
 }
 
 const MAX_ANSWER_TOKENS = 1500;
+// Gemini counts its hidden thinking against the limit, like the reasoning
+// models handled below, but accepts max_tokens.
+const MAX_GEMINI_TOKENS = 8000;
 const PROVIDER_TIMEOUT_MS = 120 * 1000;
 const TEST_TIMEOUT_MS = 15 * 1000;
 // History sent to the provider is capped by both count and size so a long
@@ -357,12 +363,14 @@ export class ProposalStreamParser {
     this.drain(false);
   }
 
-  finish(): void {
+  // complete is false when the answer was cut off (error, token limit, Stop).
+  // Half a command must then never become one: it stays plain text.
+  finish(complete: boolean): void {
     this.drain(true);
     if (this.buffer) {
-      // An unclosed fence at end of stream is treated as a proposal if it
-      // parses, otherwise plain text; either way nothing is silently lost.
-      if (this.inFence) {
+      // A model that ended normally without closing the fence still meant the
+      // command; if it does not parse it is plain text, so nothing is lost.
+      if (this.inFence && complete) {
         const parsed = parseProposalBody(this.buffer);
         if (parsed) this.emitProposal(parsed);
         else this.onText(this.buffer);
@@ -1148,7 +1156,7 @@ function isReadOnlySegment(tokens: string[]): boolean {
 
 // --- Provider client ----------------------------------------------------------
 
-function scrubSecret(text: string, apiKey: string | null): string {
+export function scrubSecret(text: string, apiKey: string | null): string {
   if (!apiKey) return text;
   return text.split(apiKey).join("[redacted]");
 }
@@ -1211,7 +1219,7 @@ function rejectsMaxTokens(status: number, detail: string): boolean {
   return status === 400 && /max_tokens/.test(detail) && /max_completion_tokens|not supported|unsupported/i.test(detail);
 }
 
-function providerErrorFrom(
+export function providerErrorFrom(
   status: number,
   rawDetail: string,
   apiKey: string | null,
@@ -1286,10 +1294,18 @@ async function fetchModelIds(config: ProviderConfig): Promise<string[] | null> {
 
 const MAX_LISTED_MODELS = 500;
 
+export function answerTooLong(): CopilotHttpError {
+  return new CopilotHttpError(
+    502,
+    "The answer hit the length limit and was cut off. Retry to continue it.",
+  );
+}
+
 // The provider's model list for the Settings picker, so the admin picks a
 // name the provider actually serves instead of guessing one.
 export async function listProviderModels(config: ProviderConfig): Promise<string[]> {
-  const ids = await fetchModelIds(config);
+  const ids =
+    config.provider === "anthropic" ? await listClaudeModels(config) : await fetchModelIds(config);
   if (ids === null) {
     throw new CopilotHttpError(
       502,
@@ -1309,6 +1325,7 @@ export async function listProviderModels(config: ProviderConfig): Promise<string
 // Lightweight reachability + auth check. Most OpenAI-compatible endpoints
 // list models; a few gateways do not, so fall back to a one-token chat.
 export async function testProvider(config: ProviderConfig): Promise<void> {
+  if (config.provider === "anthropic") return testClaude(config);
   const ids = await fetchModelIds(config);
   if (ids !== null) {
     if (
@@ -1373,6 +1390,19 @@ export async function streamChatCompletion(
   else signal.addEventListener("abort", forwardAbort, { once: true });
 
   try {
+    if (config.provider === "anthropic") {
+      try {
+        return await streamClaude(config, turns, controller.signal, onDelta);
+      } catch (err) {
+        if (controller.signal.aborted && !signal.aborted) {
+          throw new CopilotHttpError(
+            502,
+            `The AI provider did not finish within ${PROVIDER_TIMEOUT_MS / 1000} seconds.`,
+          );
+        }
+        throw err;
+      }
+    }
     let response: Response;
     // Reasoning models spend part of the budget thinking before any visible
     // text, so the retry gets a larger cap than a plain answer needs.
@@ -1389,7 +1419,9 @@ export async function streamChatCompletion(
         signal: controller.signal,
       });
     try {
-      response = await attempt({ max_tokens: MAX_ANSWER_TOKENS });
+      response = await attempt({
+        max_tokens: config.provider === "gemini" ? MAX_GEMINI_TOKENS : MAX_ANSWER_TOKENS,
+      });
       if (!response.ok) {
         const detail = await readProviderErrorDetail(response);
         if (!rejectsMaxTokens(response.status, detail)) {
@@ -1421,6 +1453,7 @@ export async function streamChatCompletion(
     const decoder = new TextDecoder();
     let buffer = "";
     let full = "";
+    let finishReason: string | null = null;
     for (;;) {
       let chunk: Awaited<ReturnType<typeof reader.read>>;
       try {
@@ -1446,7 +1479,7 @@ export async function streamChatCompletion(
         const data = line.slice(5).trim();
         if (data === "[DONE]") continue;
         let parsed: {
-          choices?: Array<{ delta?: { content?: string } }>;
+          choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
           error?: { message?: string } | string;
         };
         try {
@@ -1462,6 +1495,7 @@ export async function streamChatCompletion(
             `The AI provider reported an error: ${scrubSecret(cleanProviderDetail(detail), config.apiKey).slice(0, 300)}`,
           );
         }
+        finishReason = parsed.choices?.[0]?.finish_reason ?? finishReason;
         const delta = parsed.choices?.[0]?.delta?.content;
         if (typeof delta === "string" && delta) {
           full += delta;
@@ -1469,6 +1503,7 @@ export async function streamChatCompletion(
         }
       }
     }
+    if (finishReason === "length") throw answerTooLong();
     return full;
   } finally {
     clearTimeout(timer);

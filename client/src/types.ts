@@ -377,17 +377,35 @@ export type ApprovalMode =
 
 export type CommandClass = 'readonly' | 'state-changing' | 'destructive';
 
-export interface AiSettings {
+export type AiProvider = 'anthropic' | 'openai' | 'gemini' | 'custom';
+
+export interface AiConnection {
+  id: string;
+  name: string;
+  provider: AiProvider;
   baseUrl: string;
+  models: string[];
+  hasKey: boolean;
+}
+
+export interface AiSelection {
+  connectionId: string;
   model: string;
-  configured: boolean;
+}
+
+export interface AiSettings {
+  connections: AiConnection[];
+  active: AiSelection | null;
   approvalMode: ApprovalMode;
 }
 
-export interface AiSettingsDraft {
+export interface AiConnectionDraft {
+  // Set when editing a saved connection.
+  id?: string;
+  provider: AiProvider;
+  name: string;
   baseUrl: string;
-  model: string;
-  approvalMode?: ApprovalMode;
+  models: string[];
   // Empty keeps the stored key; the panel never receives it back.
   apiKey: string;
 }
@@ -414,6 +432,7 @@ export type CopilotMessage =
       text: string;
       proposals: CopilotProposal[];
       segments: CopilotSegment[];
+      model?: string;
       at: string;
     }
   | {
@@ -432,14 +451,13 @@ export type CopilotMessage =
 
 export interface CopilotState {
   messages: CopilotMessage[];
-  configured: boolean;
-  model: string;
-  baseUrl: string;
-  hasKey: boolean;
+  connections: { id: string; name: string; host: string; models: string[] }[];
+  active: AiSelection | null;
   approvalMode: ApprovalMode;
 }
 
 export type CopilotStreamEvent =
+  | { type: 'start' }
   | { type: 'delta'; text: string }
   | { type: 'proposal'; proposal: CopilotProposal }
   | {

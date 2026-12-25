@@ -13,6 +13,7 @@ import { PanelSkeleton } from '../components/skeleton';
 import { ConfirmDialog, EmptyState, ErrorState } from '../components/ui';
 import { errorMessage } from '../format';
 import type {
+  AiSelection,
   ApprovalMode,
   CopilotMessage,
   CopilotProposal,
@@ -48,6 +49,8 @@ export function Copilot({ serverId }: { serverId: string }) {
   const [busyProposal, setBusyProposal] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<CopilotProposal | null>(null);
   const [clearConfirm, setClearConfirm] = useState(false);
+  const [switchTarget, setSwitchTarget] = useState<AiSelection | null>(null);
+  const [switching, setSwitching] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
@@ -87,7 +90,7 @@ export function Copilot({ serverId }: { serverId: string }) {
     if (!area) return;
     area.style.height = 'auto';
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
-  }, [input, state?.configured]);
+  }, [input, state?.active]);
 
   useEffect(() => {
     const scrollToBottom = (behavior: ScrollBehavior) => {
@@ -140,6 +143,9 @@ export function Copilot({ serverId }: { serverId: string }) {
     body: { message: string } | { continue: true },
     autoRound = 0,
   ): Promise<void> {
+      // Always the model shown in the menu, which is locked while this runs.
+      const selection = state?.active;
+      if (!selection) return;
       setStreaming(true);
       setNotice(null);
       setCanRetry(false);
@@ -150,7 +156,7 @@ export function Copilot({ serverId }: { serverId: string }) {
       let sawError = false;
       let autoExecuted = 0;
       try {
-        await streamCopilot(serverId, body, controller.signal, (event) => {
+        await streamCopilot(serverId, { ...body, selection }, controller.signal, (event) => {
           if (event.type === 'delta') {
             setDraft((current) => {
               const last = current[current.length - 1];
@@ -292,6 +298,37 @@ export function Copilot({ serverId }: { serverId: string }) {
     area?.scrollTo({ top: area.scrollHeight, behavior: 'smooth' });
   }
 
+  function handleModelChange(value: string) {
+    if (!state) return;
+    const split = value.indexOf('|');
+    const next = { connectionId: value.slice(0, split), model: value.slice(split + 1) };
+    // The next message carries the whole conversation to the new provider.
+    if (
+      state.active &&
+      state.active.connectionId !== next.connectionId &&
+      state.messages.length > 0
+    ) {
+      setSwitchTarget(next);
+    } else {
+      void switchModel(next);
+    }
+  }
+
+  async function switchModel(next: AiSelection) {
+    setSwitching(true);
+    setNotice(null);
+    try {
+      const { active } = await api.saveAiSettings({ active: next });
+      setState((current) => (current ? { ...current, active } : current));
+    } catch (err) {
+      setNotice(errorMessage(err));
+      await load();
+    } finally {
+      setSwitching(false);
+      setSwitchTarget(null);
+    }
+  }
+
   async function handleClear() {
     setClearConfirm(false);
     try {
@@ -312,22 +349,40 @@ export function Copilot({ serverId }: { serverId: string }) {
   }
   if (!state) return null;
 
-  const providerHost = (() => {
-    try {
-      return new URL(state.baseUrl).host;
-    } catch {
-      return state.baseUrl;
-    }
-  })();
+  const activeConnection = state.connections.find(
+    (connection) => connection.id === state.active?.connectionId,
+  );
+  const providerHost = activeConnection?.host;
 
   return (
     <div className="copilot">
       <div className="toolbar">
-        <p className="toolbar-summary">
-          {state.configured
-            ? `${state.model} via ${providerHost}`
-            : 'No AI provider configured'}
-        </p>
+        {state.connections.length > 0 ? (
+          <select
+            className="copilot-model"
+            aria-label="AI model"
+            value={state.active ? `${state.active.connectionId}|${state.active.model}` : ''}
+            disabled={streaming || switching || busyProposal !== null}
+            onChange={(event) => handleModelChange(event.target.value)}
+          >
+            {state.active ? null : (
+              <option value="" disabled>
+                Choose a model
+              </option>
+            )}
+            {state.connections.map((connection) => (
+              <optgroup key={connection.id} label={connection.name}>
+                {connection.models.map((model) => (
+                  <option key={model} value={`${connection.id}|${model}`}>
+                    {model}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        ) : (
+          <p className="toolbar-summary">No AI connection</p>
+        )}
         <div className="toolbar-actions">
           {state.messages.length > 0 ? (
             <button
@@ -343,15 +398,21 @@ export function Copilot({ serverId }: { serverId: string }) {
         </div>
       </div>
 
-      {!state.configured ? (
-        <EmptyState title="Copilot is not set up yet">
-          <p>
-            Add an OpenAI-compatible provider, model, and API key under Settings, AI
-            Copilot. Then ask about this server here; read-only checks run on their
-            own, and anything that changes state waits for your approval unless you
-            change the approval mode in Settings.
-          </p>
-        </EmptyState>
+      {!state.active ? (
+        state.connections.length > 0 ? (
+          <EmptyState title="Choose a model">
+            <p>Pick the model that should answer from the menu above.</p>
+          </EmptyState>
+        ) : (
+          <EmptyState title="Copilot is not set up yet">
+            <p>
+              Connect Claude, OpenAI, Gemini, or another provider under Settings, AI
+              connections. Then ask about this server here; read-only checks run on their
+              own, and anything that changes state waits for your approval unless you
+              change that in Settings.
+            </p>
+          </EmptyState>
+        )
       ) : (
         <>
           <div className="copilot-scroll" ref={scrollRef} onScroll={handleScroll}>
@@ -361,8 +422,8 @@ export function Copilot({ serverId }: { serverId: string }) {
             {state.approvalMode === 'always-ask'
               ? 'Every proposed command waits for your approval.'
               : state.approvalMode === 'auto-except-destructive'
-                ? 'Read-only and state-changing commands run automatically; destructive commands still need your confirmation. Change this under Settings, AI Copilot.'
-                : 'Read-only commands run automatically; anything that changes state waits for your approval, and destructive commands need extra confirmation. Change this under Settings, AI Copilot.'}
+                ? 'Read-only and state-changing commands run automatically; destructive commands still need your confirmation. Change this in Settings.'
+                : 'Read-only commands run automatically; anything that changes state waits for your approval, and destructive commands need extra confirmation. Change this in Settings.'}
           </p>
 
           <div className="chat-list" aria-live="polite">
@@ -523,6 +584,18 @@ export function Copilot({ serverId }: { serverId: string }) {
           onCancel={() => setConfirmTarget(null)}
         />
       ) : null}
+      {switchTarget ? (
+        <ConfirmDialog
+          title="Switch to another provider?"
+          body={`This conversation, including command output, is sent to ${
+            state.connections.find((entry) => entry.id === switchTarget.connectionId)?.host
+          } with your next message. Clear the conversation first if it should not see it.`}
+          confirmLabel="Switch"
+          busy={switching}
+          onConfirm={() => void switchModel(switchTarget)}
+          onCancel={() => setSwitchTarget(null)}
+        />
+      ) : null}
       {clearConfirm ? (
         <ConfirmDialog
           title="Clear this conversation?"
@@ -664,7 +737,10 @@ function ChatMessage({
   }
   return (
     <div className="chat-message chat-assistant">
-      <p className="chat-role">Copilot</p>
+      <p className="chat-role">
+        Copilot
+        {message.model ? <span className="chat-model"> · {message.model}</span> : null}
+      </p>
       {message.segments.map((segment, index) => (
         <SegmentView
           key={segment.type === 'proposal' ? segment.proposal.id : `text-${index}`}

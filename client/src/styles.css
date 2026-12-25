@@ -601,6 +601,135 @@ input[type='checkbox']:disabled {
   accent-color: var(--primary-bg);
 }
 
+.ai-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.ai-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.ai-list-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-list-text strong {
+  font-weight: 600;
+}
+
+.ai-list-text small {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ai-list-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-form-title {
+  margin: 16px 0 12px;
+  font-size: 15px;
+}
+
+.ai-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.ai-models li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-raised);
+  font-size: 13px;
+}
+
+.ai-models li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-models button {
+  display: flex;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ai-models button:hover {
+  color: var(--text);
+}
+
+.ai-model-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-model-row input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+}
+
+.ai-model-options {
+  max-height: 220px;
+  margin-top: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.ai-model-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ai-model-options label:hover {
+  background: var(--hover-bg);
+}
+
+.ai-model-options input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--primary-bg);
+}
+
+.ai-model-options p {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .approval-options {
   display: flex;
   flex-direction: column;
@@ -2874,6 +3003,14 @@ input[type='checkbox'] {
   padding: 12px 16px;
 }
 
+.copilot-model {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
 .copilot-scroll {
   flex: 1;
   min-height: 0;
@@ -2953,6 +3090,12 @@ input[type='checkbox'] {
   text-transform: uppercase;
   color: var(--faint);
   margin-bottom: 6px;
+}
+
+.chat-model {
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
 }
 
 .chat-text p + p {
