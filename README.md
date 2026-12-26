@@ -10,6 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-0070f3" alt="License: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/node-20%2B-417e38?logo=nodedotjs&logoColor=white" alt="Node.js 20 or newer">
   <img src="https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white" alt="Written in TypeScript">
+  <a href="https://github.com/akb4rezqy/servup/releases/latest"><img src="https://img.shields.io/badge/Android-8%2B-34a853?logo=android&logoColor=white" alt="Android app for Android 8 or newer"></a>
 </p>
 
 ![Six servers with their CPU, memory and disk use](docs/images/fleet.png)
@@ -34,6 +35,14 @@
     <td><img src="docs/images/apps.png" alt="Apps with their status and last deploy"></td>
   </tr>
 </table>
+
+## Android app
+
+[Download the APK](https://github.com/akb4rezqy/servup/releases/latest), then
+sign in with your panel's `https://` address. Needs Android 8 or newer;
+[source and build steps](android/README.md).
+
+![The app's server list, monitoring charts and Copilot](docs/images/android.png)
 
 ## Try it
 
@@ -132,7 +141,8 @@ without the other.
 ## Development
 
 `npm run dev` builds and starts the server. `npm test` covers sign-in, the
-Copilot and disk cleanup; the other tabs have no automated tests yet.
+Copilot and disk cleanup; the other tabs have no automated tests yet. The
+Android app is built and tested on GitHub Actions.
 
 ## License
 
