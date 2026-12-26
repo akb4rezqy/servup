@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+signing/
+*.jks
+*.apk
+*.aab
+node_modules/
+package-lock.json

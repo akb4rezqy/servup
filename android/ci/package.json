@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "Mock Servup panel for the emulator test",
+  "dependencies": { "ws": "8.18.0" }
+}
