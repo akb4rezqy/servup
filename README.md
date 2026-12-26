@@ -397,40 +397,17 @@ npm run build
 npm test
 ```
 
-`npm run test:auth` covers sign-in, rate limits, two-factor sign-in, and the
-WebSocket origin check against a temporary data directory. `npm run test:ai`
-covers AI connections and the Copilot chat against mock providers.
-`npm run test:disk` covers disk cleanup over SSH with stand-in commands.
+`npm test` runs three suites, which can also be run one at a time. Each starts
+Servup against a temporary data directory, so the real one is never touched.
 
-The integration test (`tests/integration.mjs`, currently missing from this
-copy) starts a dummy SSH server with canned command output,
-an in-memory SFTP filesystem, and an emulated `sqlite3` CLI, a mock Telegram
-Bot API, and a mock OpenAI-compatible provider with streaming chat
-completions, boots Servup against a temporary data directory, and exercises
-setup, login, server creation, fleet metrics, services, Docker, cron
-add/delete, Nginx sites and reload, file
-listing/upload/download/edit/mkdir/rename/delete, database connection
-saving without secret leakage, SQLite browse and query editing with
-read-only enforcement, multi-statement rejection, destructive confirmation,
-statement classification edge cases, MySQL/PostgreSQL/MongoDB tunnel wiring
-up to the protocol handshake against a non-database listener, alert
-settings, threshold and offline alerts with recovery, monitoring history
-recording with offline gaps, summaries, sparkline, retention downsampling,
-metrics file cleanup on server deletion, app definitions without env
-leakage, git deploy with clone/build/health and history, pull and
-rollback, failed-build recording, concurrent-deploy refusal, systemd
-start/stop/restart, compose deploy/logs/delete, folder deploy, copilot settings without key leakage, provider test success
-and clean failure, streamed chat with server context and no credentials,
-command proposal parsing, approve/reject, destructive confirmation,
-approval modes (read-only auto-run, chains/redirects/sudo/unknown
-commands held back, always-ask, auto-except-destructive),
-provider error scrubbing, conversation clearing,
-processes, ports,
-static and live logs, and the terminal websocket. The MySQL, PostgreSQL,
-and MongoDB drivers are not exercised against live databases in the test;
-only their tunnel path and clean failure on a bad endpoint are. The copilot
-is likewise tested against the mock provider, not a live OpenAI, OpenRouter,
-gateway, or Ollama endpoint.
+- `npm run test:auth`: sign-in, rate limits, two-factor sign-in, and the
+  WebSocket origin check.
+- `npm run test:ai`: AI connections and the Copilot chat, against mock
+  providers rather than live ones.
+- `npm run test:disk`: disk cleanup over SSH, with stand-in commands.
+
+The other tabs (Docker, services, cron, Nginx, files, databases, app deploys,
+logs, terminal, monitoring, and alerts) have no automated tests yet.
 
 ## Limits
 
@@ -490,3 +467,8 @@ gateway, or Ollama endpoint.
   with its arguments, so a read-only classification is a strong hint,
   not a proof. Custom providers must speak OpenAI-style streaming chat
   completions.
+
+## License
+
+Servup is licensed under the [Apache License 2.0](LICENSE). The bundled Geist
+fonts are under the SIL Open Font License 1.1.

@@ -3,6 +3,7 @@
   "engines": {
     "node": ">=20"
   },
+  "license": "Apache-2.0",
   "name": "fleetdeck",
   "private": true,
   "scripts": {
@@ -10,7 +11,7 @@
     "build:server": "npm run build -w server",
     "dev": "npm run build -w server && node server/dist/index.js",
     "start": "node server/dist/index.js",
-    "test": "node tests/integration.mjs",
+    "test": "npm run test:auth && npm run test:ai && npm run test:disk",
     "test:ai": "node tests/ai.mjs",
     "test:auth": "node tests/auth.mjs",
     "test:disk": "node tests/disk.mjs"
