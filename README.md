@@ -40,7 +40,7 @@
 You need Node.js 20 or newer.
 
 ```sh
-git clone https://github.com/sunahal/servup.git
+git clone https://github.com/akb4rezqy/servup.git
 cd servup
 npm install
 npm run build
