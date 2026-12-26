@@ -99,6 +99,10 @@ panel.example.com {
 }
 ```
 
+Only on your home network? Use `http://192.168.1.10` (the server's own IP) in
+place of the domain and remove `COOKIE_SECURE=1`. This is not encrypted, so
+only do it on a network you trust.
+
 > [!WARNING]
 > Anyone who can sign in can open a terminal on every server you add. Use a
 > strong password and turn on two-factor sign-in. Set the password before you

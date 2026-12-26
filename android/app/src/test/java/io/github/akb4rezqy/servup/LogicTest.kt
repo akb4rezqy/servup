@@ -11,8 +11,22 @@ class LogicTest {
         assertEquals("https://panel.example.com/", parsePanel(" panel.example.com ").toString())
         assertEquals("https://panel.example.com:8443/", parsePanel("https://panel.example.com:8443/login?x=1").toString())
         assertNull(parsePanel(""))
-        // Release builds must never send the password over plain HTTP.
-        if (!BuildConfig.ALLOW_HTTP) assertNull(parsePanel("http://panel.example.com"))
+    }
+
+    @Test
+    fun plainHttpOnlyForLocalAddresses() {
+        assertEquals("http://192.168.1.10:5011/", parsePanel("http://192.168.1.10:5011").toString())
+        for (host in listOf("10.0.0.1", "127.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.0.255", "[fd12:3456::1]", "[::1]")) {
+            assertEquals(host, "http://$host/", parsePanel("http://$host").toString())
+        }
+        for (host in listOf(
+            "panel.example.com", "localhost", "192.168.1.10.example.com", "10.example.com", "8.8.8.8", "172.15.0.1", "172.32.0.1",
+            "192.169.1.1", "11.0.0.1", "010.0.0.1", "10.0.0.256", "10.1", "10.0.0.1@example.com", "[2001:db8::1]", "[fc::1]",
+        )) {
+            assertNull(host, parsePanel("http://$host"))
+        }
+        // Without a scheme it stays https, also for a local address.
+        assertEquals("https://192.168.1.10/", parsePanel("192.168.1.10").toString())
     }
 
     @Test

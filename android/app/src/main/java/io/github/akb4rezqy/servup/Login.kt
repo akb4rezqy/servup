@@ -46,7 +46,7 @@ fun LoginScreen() {
     fun submit() {
         val url = parsePanel(panel)
         error = when {
-            url == null -> "Enter the panel's https:// address."
+            url == null -> "Enter the panel's https:// address. http:// only works with a local IP address."
             password.isEmpty() -> "Enter a password."
             app.setupRequired && password != repeat -> "Passwords do not match."
             codeStep && code.isBlank() -> "Enter a code."
@@ -73,6 +73,10 @@ fun LoginScreen() {
                         codeStep = true
                         return@launch
                     }
+                }
+                if (!app.api.keepsSession) {
+                    error = "This panel only allows sign-in over https://. To use http://, start it without COOKIE_SECURE."
+                    return@launch
                 }
                 app.auth = Auth.SignedIn
             } catch (e: CancellationException) {
@@ -113,6 +117,9 @@ fun LoginScreen() {
                 Field("Code", code, { code = it }, mono = true, onDone = ::submit)
             } else {
                 Field("Panel address", panel, { panel = it }, placeholder = "https://panel.example.com", mono = true)
+                if (parsePanel(panel)?.isHttps == false) {
+                    Notice("Not encrypted. Others on this network could read your password. Only use this on a network you trust.", Tone.Warn)
+                }
                 Field("Password", password, { password = it }, secret = true, onDone = if (app.setupRequired) null else ::submit)
                 if (app.setupRequired) Field("Repeat password", repeat, { repeat = it }, secret = true, onDone = ::submit)
             }

@@ -3,8 +3,8 @@
 Native client (Kotlin, Jetpack Compose) for a Servup panel. Needs Android 8 or
 newer. [Download the latest APK](https://github.com/akb4rezqy/servup/releases/latest).
 
-The app ships without a panel address; enter yours on the login screen. Only
-`https://` is accepted.
+The app ships without a panel address; enter yours on the login screen.
+`http://` only works with a private IP address such as `192.168.1.10`.
 
 ## Build
 

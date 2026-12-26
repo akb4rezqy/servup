@@ -48,11 +48,17 @@ private val BINARY_TYPE = "application/octet-stream".toMediaType()
 /** Stands in until a panel is chosen; .invalid never resolves. */
 private val NO_PANEL = "https://panel.invalid/".toHttpUrl()
 
+private val PRIVATE_IPV4 = Regex("""(127|10)(\.OCTET){3}|192\.168(\.OCTET){2}|172\.(1[6-9]|2\d|3[01])(\.OCTET){2}""".replace("OCTET", "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)"))
+private val PRIVATE_IPV6 = Regex("::1|f[cd][0-9a-f]{2}:.*")
+
+/** A private or loopback IP address. Names do not count, since they can point anywhere. */
+fun isLocalAddress(host: String): Boolean = PRIVATE_IPV4.matches(host) || PRIVATE_IPV6.matches(host)
+
 /** Turns what someone types into the panel's address, or null when it is not usable. */
 fun parsePanel(text: String): HttpUrl? {
     val trimmed = text.trim().trimEnd('/')
     val url = (if ("://" in trimmed) trimmed else "https://$trimmed").toHttpUrlOrNull() ?: return null
-    if (!url.isHttps && !BuildConfig.ALLOW_HTTP) return null
+    if (!url.isHttps && !isLocalAddress(url.host)) return null
     return url.newBuilder().encodedPath("/").query(null).fragment(null).build()
 }
 
@@ -107,6 +113,9 @@ class Api(private val prefs: Prefs) {
 
     // Streams and big transfers have quiet stretches; a socket ping notices a dead link instead.
     private val slow = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).pingInterval(25, TimeUnit.SECONDS).build()
+
+    /** False when the panel only hands out cookies for https:// and this address is not. */
+    val keepsSession: Boolean get() = jar.loadForRequest(base).isNotEmpty()
 
     fun usePanel(url: HttpUrl) {
         if (url != base) jar.clear()

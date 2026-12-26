@@ -15,8 +15,7 @@ android {
         targetSdk = 35
         // Every CI run gets a higher number so it installs as an update.
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
-        versionName = "2.0"
-        buildConfigField("boolean", "ALLOW_HTTP", "false")
+        versionName = "2.1"
     }
 
     val keystore = System.getenv("SIGNING_KEYSTORE")
@@ -36,13 +35,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
-        // The release code with a debug key and plain HTTP, for the emulator test against a mock panel.
+        // The release code with a debug key, for the emulator test against a mock panel.
         create("qa") {
             initWith(getByName("release"))
             applicationIdSuffix = ".qa"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
-            buildConfigField("boolean", "ALLOW_HTTP", "true")
         }
     }
 

@@ -171,6 +171,8 @@ def login():
         shell("input keyevent 123" + " 67" * 30)
     assert typed == address, typed
     hide_keyboard()
+    wait("Not encrypted.", exact=False)
+    shot("login-http")
     fill(1, "wrong-password")
     hide_keyboard()
     tap("Sign in")
