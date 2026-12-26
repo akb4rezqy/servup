@@ -177,7 +177,7 @@ export default function App() {
       ) : null}
       <aside id="sidebar" className={`sidebar${navOpen ? ' sidebar-open' : ''}`}>
         <div className="brand">
-          <LogoMark size={22} />
+          <LogoMark size={16} />
           <span>Servup</span>
         </div>
         {inServer ? (

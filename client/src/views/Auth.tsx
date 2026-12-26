@@ -56,7 +56,7 @@ export function Auth({ setupRequired, onAuthenticated }: AuthProps) {
     <main className="auth-page">
       <div className="auth-box">
         <div className="auth-brand">
-          <LogoMark size={24} />
+          <LogoMark size={16} />
           <span>Servup</span>
         </div>
         <h1>

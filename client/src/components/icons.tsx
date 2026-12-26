@@ -16,24 +16,13 @@ function base(size: number) {
   };
 }
 
-// Servup mark: a server stack with an up arrow, serv + up. The status
-// dots are cut out with the panel color, so the mark only sits on panels.
+// Servup mark: an S cut from one block by two slots, like units in a rack.
+// Drawn on a 16px grid so it stays sharp at 16px and its multiples.
 // Same geometry as public/favicon.svg; keep the two in sync.
-export function LogoMark({ size = 22 }: IconProps) {
+export function LogoMark({ size = 16 }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="currentColor">
-        <rect x="3" y="4.5" width="11.5" height="6.5" rx="1.5" />
-        <rect x="3" y="13.5" width="11.5" height="6.5" rx="1.5" />
-      </g>
-      <g fill="var(--panel)">
-        <circle cx="6" cy="7.75" r="1.1" />
-        <circle cx="6" cy="16.75" r="1.1" />
-      </g>
-      <path
-        d="M18.6 3 21.5 6.6h-1.7V13h-2.4V6.6h-1.7z"
-        fill="var(--ok)"
-      />
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M1 0H15V4H6V6H15V16H1V12H10V10H1Z" fill="currentColor" />
     </svg>
   );
 }
